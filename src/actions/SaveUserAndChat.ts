@@ -13,9 +13,9 @@ import Action from "./Action";
 import Chat from "contexts/Chat";
 import Context from "contexts/Context";
 import Log from "helpers/Log";
-import { createAndGetChat } from "services/Chats";
-import { createAndGetUser } from "services/Users";
 import User from "contexts/User";
+import { getChatById, createAndGetChat } from "services/Chats";
+import { createAndGetUser } from "services/Users";
 import { chats, users, PrismaClient } from "@prisma/client";
 
 export default class SaveUserAndChat extends Action {
@@ -43,7 +43,12 @@ export default class SaveUserAndChat extends Action {
         try {
 
             const user = await this.getUser(this.getContextUser());
-            const chat = await this.getChat(this.context.getChat());
+            const newChat = await this.getChat(this.context.getChat());
+            const chat = await getChatById(newChat.id);
+
+            if (!user || !chat) {
+                return Promise.reject(new Error("User or chat not found."));
+            }
 
             const prisma = new PrismaClient();
             await prisma.rel_users_chats.upsert({
@@ -57,6 +62,7 @@ export default class SaveUserAndChat extends Action {
                     user_id: user.id,
                     chat_id: chat.id,
                     joined: true,
+                    checked: !(chat?.chat_configs?.captcha ?? false),
                     date: Math.floor(Date.now() / 1000),
                     last_seen: Math.floor(Date.now() / 1000)
                 },
