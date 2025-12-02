@@ -14,8 +14,8 @@ import Check from "libraries/combot/resources/Check";
 import Context from "contexts/Context";
 import Lang from "helpers/Lang";
 import User from "contexts/User";
-import { addUserToShield, getUserByTelegramId } from "services/AdaShield";
-import { chats, users, PrismaClient } from "@prisma/client";
+import { addUserToShield, getUserByTelegramId, getUserByUsername } from "services/AdaShield";
+import { PrismaClient } from "@prisma/client";
 
 export default class AdaShield extends Action {
 
@@ -24,8 +24,6 @@ export default class AdaShield extends Action {
      *
      * @author Marcos Leandro
      * @since  2023-06-06
-     *
-     * @var string
      */
     private banMessage: string = "adaShieldMessage";
 
@@ -34,10 +32,11 @@ export default class AdaShield extends Action {
      *
      * @author Marcos Leandro
      * @since  2023-06-06
+     *
      * @param context
      */
     public constructor(context: Context) {
-        super(context);
+        super(context, "sync");
     }
 
     /**
@@ -50,20 +49,23 @@ export default class AdaShield extends Action {
      */
     public async run(): Promise<void> {
 
-        const newChatMember = this.context.getNewChatMember();
-        if (!newChatMember) {
+        const chatMember = this.context.getNewChatMember() ?? this.context.getLeftChatMember() ?? this.context.getUser();
+        if (!chatMember) {
             return Promise.resolve();
         }
 
-        const user = await getUserByTelegramId(newChatMember.getId()) && !await this.cas(newChatMember);
-        if (!user) {
+        const user =
+            await getUserByTelegramId(chatMember.getId()) ??
+            await getUserByUsername(chatMember.getUsername() ?? "");
+
+        if (!user && !await this.cas(chatMember)) {
             return Promise.resolve();
         }
 
         const newChat = await this.getChat(this.context.getChat());
         const chat = await getChatById(newChat.id);
 
-        newChatMember.ban().catch(() => this.banMessage += "2");
+        chatMember.ban().catch(() => this.banMessage += "2");
 
         const prisma = new PrismaClient();
         await prisma.rel_users_chats.upsert({
@@ -87,8 +89,8 @@ export default class AdaShield extends Action {
             await prisma.$disconnect();
         });
 
-        const userId = newChatMember.getId();
-        const username = (newChatMember.getFirstName() ?? newChatMember.getUsername());
+        const userId = chatMember.getId();
+        const username = (chatMember.getFirstName() ?? chatMember.getUsername());
         const lang = Lang.get(this.banMessage)
             .replace(/{userid}/g, userId.toString())
             .replace(/{username}/g, username ?? "");
